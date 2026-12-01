@@ -24,6 +24,12 @@ library(sandwich)
 library(randtests)
 library(mgcv)
 library(nlme)
+library(ggplot2)
+library(ggfortify)
+library(forecast)
+library(TTR)
+library(tseries) # https://youtu.be/PHgc8Q6qTjc My brain is cooked fr :D
+library(lmridge)
 ```
 
 ### VIF and PCA
@@ -35,7 +41,7 @@ data(mtcars)
 model <- lm(mpg~cyl+hp+wt, data = mtcars)
 
 # check vif of the model
-vif(model)
+car::vif(model)
 
 # use principal components and check scree plot of the model
 pca <- princomp(mtcars, cor = T)
@@ -49,9 +55,17 @@ screeplot(pca, type = "l")
 ```{r}
 # library(glmnet)
 y <- mtcars$mpg
-X <- as.matrix(mtcars[, -1])
+X <- as.matrix(mtcars[, c("cyl", "hp", "wt")])
+set.seed(42)
 ridge <- cv.glmnet(X, y, alpha = 0, nfolds = 5)
 coef(ridge, s = "lambda.min")
+```
+
+```{r}
+lambda <- ridge$lambda.min
+
+ridge_model <- lmridge(mpg ~ cyl + hp + wt, data = mtcars, K = lambda)
+lmridge::vif(ridge_model)
 ```
 
 ## Tests
@@ -308,8 +322,8 @@ H_1: \text{The sequence of residuals is not random (exhibits a pattern or autoco
 $$
 
 ```{r}
-# library(randtests)
-runs.test(residuals)
+# library(randtests) avoid library(tseries) or tseries::runs.test
+randtests::runs.test(residuals)
 ```
 
 Decision: We may reject the null hypothesis, significant evidence of residuals being not at random pattern.
@@ -370,3 +384,96 @@ pacf(resid_gls, main = "GLS AR(1) - PACF")
 ```
 
 # Incourse 2 exam
+
+AirPassangers Data
+
+Make sure to check the data time series or not
+
+```{r}
+class(data)
+# or ts(data)
+```
+
+### Check the dataplot
+
+```{r}
+autoplot(data) + ggtitle("AirPassangers Data") + theme_minimal()
+```
+
+The pattern shows multiplicative increase over the time
+
+### Deompose
+
+It is best to decompose in multiplicative way
+
+```{r}
+decomp <- decompose(data, type = "multiplicative")
+autoplot(decomp)
+
+decomp_add <- decompose(data, type = "additive")
+```
+
+### Decompose 2 (stl method)
+
+```{r}
+stl_decomp <- stl(model_data$data_log, s.window = "periodic")
+plot(stl_decomp)
+```
+
+### Seasonality plots
+
+```{r}
+ggseasonplot(data, year.labels = T)
+```
+
+### Applying Moving Average (MA)
+
+```{r}
+ap_sma12 <- SMA(data, n = 12)
+
+plot(data, col = 'grey', main = 'Smoothing and Decomposing Trends') # original trend
+lines(ap_sma12, col = 'blue') # smoothed trend
+lines(decomp$trend, col = 'darkgreen') # decomposed multiplicative trend
+lines(decomp_add$trend, col = 'magenta') # decomposed additive trend
+```
+
+### Seasonality Check (visually)
+
+```{r}
+boxplot(exp(model_data$data_log) ~ model_data$cycle, main = "Seasonal Pattern across months")
+```
+
+### Deseasonalization
+
+```{r}
+deseasonalized <- data / decomp$seasonal
+plot(data, col = 'grey', main = 'Deseasonalized (Multiplicative)')
+lines(deseasonalized, col = 'darkgreen')
+lines(decomp$trend, col = 'blue')
+lines(ap_sma12, col = 'orange')
+```
+
+### Deseasonalized 2 (method stl)
+
+```{r}
+seasonality_adjusted <- seasadj(stl_decomp)
+plot(seasonality_adjusted, col = "darkgreen", main = 'Seasonality Adjusted plot STL method')
+diff_seasonality_adjusted <- diff(seasonality_adjusted)
+plot(diff_seasonality_adjusted, main = "Adjusted Seasonality difference")
+abline(h = 0, col = 'red')
+```
+
+### Remedy: Transformation (Boxcox)
+
+```{r}
+lambda <- BoxCox.lambda(data)
+lambda
+data_box <- BoxCox(data, lambda)
+par(mfrow = c(2, 1))
+plot(data, main = "Plotting after BoxCox transformation", col = 'grey')
+plot(data_box, col = 'darkgreen')
+```
+
+```{r}
+
+```

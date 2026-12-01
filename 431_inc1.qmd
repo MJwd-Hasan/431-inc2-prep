@@ -1,0 +1,280 @@
+---
+title: "431"
+author: "RJT"
+format: html
+editor: visual
+---
+
+## VIF PCA Ridge
+
+```{r}
+data(mtcars)
+model <-lm(mpg~cyl+hp+wt, data = mtcars)
+library(car)
+vif(model)
+
+pca <- princomp(mtcars, cor = T)
+screeplot(pca, type = "l")
+
+library(glmnet)
+y <- mtcars$mpg
+X <- as.matrix(mtcars[, -1])
+ridge <- cv.glmnet(X, y, alpha = 0, nfolds = 5)
+coef(ridge, s = "lambda.min")
+```
+
+## Tests
+
+```{r}
+data(mtcars)
+
+lm_model<- lm(mpg ~ wt+hp, data=mtcars)
+summary(lm_model)
+
+# Check the homoscedasticity using the plots
+plot(lm_model, which=1)
+plot(lm_model, which=3)
+```
+
+### Breusch-Pagan Test
+
+$$
+H_0: \beta_1 = \beta_2 = \dots = \beta_p = 0 \quad \text{(Homoscedasticity: error variance is constant)}
+\\ 
+H_1: \text{At least one } \beta_j \neq 0 \quad \text{(Heteroscedasticity: error variance depends on regressors)}
+$$
+
+```{r}
+library(lmtest)
+bptest(lm_model)
+```
+
+So we may reject the null hypothesis. Homoscedastic
+
+### ncvTest
+
+$$
+H_0: Homoscedasticity\\ 
+H_1: Heteroscedasticity
+$$
+
+```{r}
+#library(car)
+ncvTest(lm_model)
+```
+
+We may reject the null hypothesis. Evidence of heteroscedasticity.
+
+### Park Test
+
+$$
+ln(\epsilon_i^2)\ = \ \beta\ ln(X_i) \ + v_i\\
+H_0: \beta \ =\ \ 0\\
+H_1: \beta \ \neq \ 0
+$$
+
+```{r}
+data("airquality")
+df<-na.omit(airquality)
+model2<-lm(Ozone ~ Wind+Temp, data=df, na.action=na.omit)
+
+resid2 <- resid(model2)^2
+log_resid <- log(resid2)
+
+park_model <- lm(log_resid~log(df$Wind))
+summary(park_model)
+```
+
+We may not reject the null hypothesis.
+
+### Glejser test
+
+$$
+|\epsilon_i|\ = \ \sqrt{\ ln(X_i)} \ + v_i\\
+or\\
+|\epsilon_i|\ = \ \frac{1}{X_i} \ + v_i\\
+H_0: \beta \ =\ \ 0 \ (Homoscedasticity)\\
+H_1: \beta \ \neq \ 0 \ (Heteroscedasticity)
+$$
+
+```{r}
+abs_resid <- abs(resid(model2))
+glejser_model <- lm(abs_resid ~Wind + Temp, data = df, na.action = na.omit)
+summary(glejser_model)
+# transformed data
+
+glejser_model2 <- lm(abs_resid~I(1/Wind) + I(1/Temp), data = df, na.action = na.omit)
+summary(glejser_model2)
+```
+
+Fail to reject the null hypothesis. Heteroscedastic.
+
+### Spearman Rank Test
+
+$$
+H_0: \rho_s = 0 \quad \text{(No monotonic association between the variables)}\\
+H_1: \rho_s \neq 0 \quad \text{(A monotonic association exists)}
+$$
+
+```{r}
+cor.test(abs_resid, df$Temp, method="spearman")
+cor.test(abs_resid, df$Wind, method="spearman")
+```
+
+### Goldfeld-Quandt test
+
+$$
+H_0: \sigma_1^2 = \sigma_2^2 \quad \text{(Homoscedasticity: variances are equal across subsets)}\\
+H_1: \sigma_1^2 \neq \sigma_2^2 \quad \text{(Heteroscedasticity: variances are unequal)}
+$$
+
+```{r}
+#library(lmtest)
+gq_result<-gqtest(model2, order.by=~Temp, data=na.omit(airquality))
+print(gq_result)
+```
+
+We may reject the null hypothesis. Evidence of **Heteroscedasticity**.
+
+### White Test
+
+$$
+H_0: \alpha_1 = \alpha_2 = \dots = \alpha_k = 0 \quad \text{(Homoscedasticity: error variance is constant)}\\
+H_1: \text{At least one } \alpha_j \neq 0 \quad \text{(Heteroscedasticity: error variance depends on regressors/squares/cross-products)}
+$$
+
+```{r}
+library(skedastic)
+white_test_result<-white(model2, interactions = T)
+summary(white_test_result)
+```
+
+## Remedies
+
+\*log-transformation\*
+
+```{r}
+model_log <- lm(log(Ozone) ~ Wind + Temp, data = airquality, na.action = na.omit)
+plot(model_log, which = 1)
+bptest(model_log)
+```
+
+We may reject the null hypothesis.
+
+### Coeftest
+
+```{r}
+library(sandwich)
+coeftest(model2, vcov=vcovHC(model2), type="HC1")
+```
+
+## Weighted Least Squares
+
+```{r}
+ols_model <- lm(Ozone~Wind+Temp, data = df)
+abs_resid <- abs(resid(ols_model))
+
+abs_resid_model <- lm(abs_resid~df$Temp)
+
+pred_var <- predict(abs_resid_model)^2
+
+weights <- 1/pred_var
+
+wls_model <- lm(Ozone~Temp+Wind, data = df, weights = weights)
+
+summary(wls_model)
+plot(wls_model, which=1)
+bptest(wls_model)
+```
+
+## Time Series
+
+```{r}
+data("AirPassengers")
+data <- AirPassengers
+
+class(data)
+start(data)
+end(data)
+
+plot(data, xlab = "Year", ylab = "Passangers (in thousand)")
+```
+
+```{r}
+data_log <- log(data)
+time_index <- time(data)
+
+time_model <- lm(data_log~time_index + factor(cycle(data)))
+summary(time_model)
+```
+
+```{r}
+resid_lm<-residuals(time_model)
+plot(resid_lm, type = "l")
+abline(h = 0, col = 'red')
+```
+
+```{r}
+acf(resid_lm, main="ACF of residuals")
+pacf(resid_lm, main="PACF of residuals")
+```
+
+### **Wald-Wolfowitz Runs Test**
+
+$$
+H_0: \text{The sequence of residuals is random and independent.}\\
+H_1: \text{The sequence of residuals is not random (exhibits a pattern or autocorrelation).}
+$$
+
+```{r}
+library(randtests)
+
+runs.test(resid_lm)#
+```
+
+### DW Test
+
+$$
+H_0: \rho = 0 \quad \text{(No first-order autocorrelation)}\\
+H_1: \rho > 0 \quad \text{(Positive autocorrelation exists)}
+$$
+
+```{r}
+dwtest(time_model)
+
+```
+
+### Breusch-Godfrey Test
+
+```{r}
+bgtest(time_model, order=12) # (e.g upto lag 12 (monthly))
+```
+
+### GLS with AR(1)
+
+```{r}
+library(mgcv)
+library(nlme)
+model_data <- data.frame(
+  data_log = data_log,
+  time_index = time_index,
+  my_cycle = cycle(data)
+)
+gls_model <- gls(data_log ~ time_index + factor(my_cycle),
+                 correlation = corAR1(form = ~ 1),
+                 data = model_data)
+
+summary(gls_model)
+
+resid_gls<-residuals(gls_model, type="normalized")
+acf(resid_gls, main="ACF of residuals after GLS AR(1)")
+pacf(resid_gls, main="PACF of residuals after GLS AR(1)")
+```
+
+### Newey-West Test
+
+```{r}
+#library(sandwich)
+#library(lmtest)
+coeftest(time_model, vcov=NeweyWest(time_model, prewhite=FALSE, lag=12))
+```
