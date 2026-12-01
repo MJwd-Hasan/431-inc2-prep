@@ -1,0 +1,372 @@
+---
+title: "431_inc2"
+author: "Mohammad Jawad Hasan"
+format: html
+editor: visual
+---
+
+*Note: All the statistical test decisions are based on a 5% significance level*
+
+# Incourse 1 exam
+
+## VIF PCA Ridge
+
+### Loading the libraries
+
+```{r warning = F, message = F}
+library(car)
+library(glmnet)
+library(tidyverse)
+library(dplyr)
+library(lmtest)
+library(skedastic)
+library(sandwich)
+library(randtests)
+library(mgcv)
+library(nlme)
+```
+
+### VIF and PCA
+
+```{r}
+
+data(mtcars)
+
+model <- lm(mpg~cyl+hp+wt, data = mtcars)
+
+# check vif of the model
+vif(model)
+
+# use principal components and check scree plot of the model
+pca <- princomp(mtcars, cor = T)
+
+screeplot(pca, type = "l")
+
+```
+
+### Ridge
+
+```{r}
+# library(glmnet)
+y <- mtcars$mpg
+X <- as.matrix(mtcars[, -1])
+ridge <- cv.glmnet(X, y, alpha = 0, nfolds = 5)
+coef(ridge, s = "lambda.min")
+```
+
+## Tests
+
+### Heteroskedasticity
+
+```{r}
+lm_model <- lm(mpg~wt+hp, data = mtcars)
+plot(lm_model, which = 1)
+plot(lm_model, which = 3)
+```
+
+### **Breusch-Pagan Test**
+
+$$
+H_0: \beta_1 = \beta_2 = \dots = \beta_p = 0 \quad \text{(Homoscedasticity: error variance is constant)}
+$$
+
+$$
+H_1: \text{At least one } \beta_j \neq 0 \quad \text{(Heteroscedasticity: error variance depends on regressors)}
+$$
+
+```{r}
+# library(lmtest)
+bptest(lm_model)
+```
+
+Decision: We may not reject the null hypothesis as per the **Breusch Pagan Test** there is evidence of **Homoscedasticity**.
+
+### ncvTest
+
+$$
+H_0: Homoscedasticity
+$$
+
+$$
+H_1: Heteroscedasticity
+$$
+
+```{r}
+# library(car)
+
+ncvTest(lm_model)
+```
+
+Decision: We may not reject the null hypothesis as per the **ncvTest** there is an evidence of **Homoscedasticity**.
+
+### Park Test
+
+$$
+ln(\epsilon_i^2)\ = \ \beta\ ln(X_i) \ + v_i
+$$
+
+$$
+H_0: \beta \ =\ \ 0
+$$
+
+$$
+H_1: \beta \ \neq \ 0
+$$
+
+```{r}
+data("airquality")
+df <- na.omit(airquality)
+
+
+model2 <- lm(Ozone~Wind+Temp, data = df, na.action = na.omit)
+resid.2 <- resid(model2)^2
+log_resid.2 <- log(resid.2)
+
+park_model <- lm(log_resid.2~log(df$Wind))
+summary(park_model)
+```
+
+We may not reject the null hypothesis. There is a significant effect of the variable `Wind` for predicting the Ozone variable.
+
+### **Glejser test**
+
+$$
+|\epsilon_i|\ = \ \sqrt{\ ln(X_i)} \ + v_i
+$$
+
+$$
+|\epsilon_i|\ = \ \frac{1}{X_i} \ + v_i
+$$
+
+$$
+H_0: \beta \ =\ \ 0 \ (Homoscedasticity)
+$$
+
+$$
+H_1: \beta \ \neq \ 0 \ (Heteroscedasticity)
+$$
+
+```{r}
+abs_resid <- abs(resid(model2))
+glejser_model <- lm(abs_resid ~ I(1/Wind) + I(1/Temp), data = df, na.action = na.omit)
+summary(glejser_model)
+```
+
+We may reject the null hypothesis using the **Glejser Model**. Hence, it is proven that the model is significantly showing **Heteroscedasticity** for the `Wind` variable in predicting the Ozone when other covariates are on hold.
+
+### **Spearman Rank Test**
+
+$$
+H_0: \rho_s = 0 \quad \text{(No monotonic association between the variables)}
+$$
+
+$$
+H_1: \rho_s \neq 0 \quad \text{(A monotonic association exists)}
+$$
+
+```{r warning = F}
+cor.test(abs_resid, df$Temp, method = 'spearman')
+```
+
+No monotonic association between the variables `Temp` and `Ozone`
+
+```{r warning = F}
+cor.test(abs_resid, df$Wind, method="spearman")
+```
+
+No monotonic association between the variables `Wind` and `Ozone`
+
+### **Goldfeld-Quandt test**
+
+$$
+H_0: \sigma_1^2 = \sigma_2^2 \quad \text{(Homoscedasticity: variances are equal across subsets)}
+$$
+
+$$
+H_1: \sigma_1^2 \neq \sigma_2^2 \quad \text{(Heteroscedasticity: variances are unequal)}
+$$
+
+```{r}
+gqtest(model2, order.by = ~Temp, data = na.omit(airquality))
+
+```
+
+We may reject the null hypothesis and conclude that there is no significant evidence of Homoscedasticity.
+
+### White Test
+
+$$
+H_0: \alpha_1 = \alpha_2 = \dots = \alpha_k = 0 \quad \text{(Homoscedasticity: error variance is constant)}
+$$
+
+$$
+H_1: \text{At least one } \alpha_j \neq 0 \quad \text{(Heteroscedasticity: error variance depends on regressors/squares/cross-products)}
+$$
+
+```{r}
+# library(skeastic)
+white_test_result <- white(model2, interactions = T)
+summary(white_test_result)
+```
+
+### Coeftest
+
+```{r}
+# library(sandwich)
+coeftest(model2, vcov = vcovHC(model2), type = 'HC1')
+```
+
+## Remedies: Transformation and WLS
+
+### Log-transformation
+
+Check the plots and it just often works better for the heteroscedastic.
+
+```{r}
+log_model <- lm(log(Ozone)~Wind+Temp, data = airquality, na.action = na.omit)
+plot(log_model, which = 1)
+plot(log_model, which = 3)
+```
+
+### WLS: Weighted Least Square
+
+```{r}
+df <- na.omit(airquality)
+
+# Step 1: Create an OLS model
+ols_model <- lm(Ozone~Wind+Temp, data = df)
+abs_residual <- abs(resid(ols_model))
+
+
+
+# Step 2: Fit the absolute residual model
+residual_model <- lm(abs_residual~df$Temp) # weighting based on temp since it has been problematic throughout the tests
+
+residual_vars <- predict(residual_model)^2
+
+# Step 3: Calculate the weights
+weights <- 1/residual_vars
+
+# Step 4: Apply WLS using the weights
+wls_model <- lm(Ozone~Wind+Temp, data = df,
+                weights = weights)
+plot(wls_model, which = 1)
+plot(wls_model, which = 3)
+bptest(wls_model)
+```
+
+## Time Series Part
+
+The first preview of the data
+
+```{r}
+data("AirPassengers")
+data <- AirPassengers
+plot(data)
+```
+
+### Time OLS Model
+
+Conversion to index as lags and Y values to log(Y), then fit model
+
+```{r}
+log_time <- log(data)
+time_index <- time(data)
+
+time_model <- lm(log_time~time_index+factor(cycle(data))) # Y vs lag model
+summary(time_model)
+```
+
+Check the residuals of the time model.
+
+```{r}
+residuals <- resid(time_model)
+plot(residuals, type = "l")
+abline(h = 0, col = 'red')
+```
+
+### ACF-PACF plots
+
+```{r}
+acf(residuals, main = "ACF of the Residuals")
+```
+
+Check the PACF
+
+```{r}
+pacf(residuals, main = "PACF of the Residuals")
+```
+
+### **Wald-Wolfowitz Runs Test**
+
+$$
+H_0: \text{The sequence of residuals is random and independent.}
+$$
+
+$$
+H_1: \text{The sequence of residuals is not random (exhibits a pattern or autocorrelation).}
+$$
+
+```{r}
+# library(randtests)
+runs.test(residuals)
+```
+
+Decision: We may reject the null hypothesis, significant evidence of residuals being not at random pattern.
+
+### **DW Test**
+
+$$
+H_0: \rho = 0 \quad \text{(No first-order autocorrelation)}
+$$
+
+$$
+H_1: \rho > 0 \quad \text{(Positive autocorrelation exists)}
+$$
+
+```{r}
+dwtest(time_model)
+```
+
+Decision: Positive Autocorrelation found!
+
+### **Breusch-Godfrey Test**
+
+```{r}
+bgtest(time_model, order = 12) # # (e.g upto lag 12 (monthly))
+```
+
+Decision: Positive Autocorrelation found!
+
+## Remedies: GLS with AR(1)
+
+### Fit GLS
+
+Prepare the model data first then fit for AR(1)
+
+```{r}
+# library(mgcv)
+# library(nlme)
+
+model_data <- data.frame(
+  data_log = log(data),
+  time_index = time(data),
+  cycle = cycle(data)
+)
+
+gls_model <- gls(data_log~time_index+factor(cycle),
+                 correlation = corAR1(form = ~1),
+                 data = model_data)
+
+summary(gls_model)
+```
+
+### Residuals
+
+```{r}
+resid_gls <- residuals(gls_model, type = "normalized")
+acf(resid_gls, main = "GLS AR(1) - ACF")
+pacf(resid_gls, main = "GLS AR(1) - PACF")
+```
+
+# Incourse 2 exam
