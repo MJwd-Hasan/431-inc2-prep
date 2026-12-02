@@ -48,6 +48,12 @@ pca <- princomp(mtcars, cor = T)
 
 screeplot(pca, type = "l")
 
+scores <- pca$scores
+
+new_data <- data.frame(mpg = mtcars$mpg, pca$scores)
+
+new_model <- lm(mpg ~ ., data = new_data)
+car::vif(new_model)
 ```
 
 ### Ridge
@@ -474,6 +480,60 @@ plot(data, main = "Plotting after BoxCox transformation", col = 'grey')
 plot(data_box, col = 'darkgreen')
 ```
 
+### Remedy HoltWinters
+
+```{r}
+# auto adjustmentss
+hw <- HoltWinters(data, beta = F, gamma = F) # no trend, no seasonality
+plot(hw)
+```
+
+## Time Series models
+
+### Manual ARIMA
+
+```{r}
+manual_fit <- arima(log(data), order = c(1, 1, 1), seasonal = list(order = c(0, 1, 1), period = 12))
+summary(manual_fit)
+```
+
+### Check the residuals
+
+**Ljung-Box test**
+
+$$
+H_0: \text{Data is not correlated}
+$$
+
+$$
+ H_1: \text{Data is severely correlated}
+$$
+
 ```{r}
 
+checkresiduals(manual_fit)
+```
+
+### Goodness of fit
+
+```{r}
+qqnorm(resid(manual_fit))
+```
+
+```{r}
+ndiffs(data)
+seas_adjusted <- diff(log(data), lag = 12)
+ndiffs(seas_adjusted) # came out to be 1 
+
+manual_fit2 <- arima(BoxCox(data, lambda), order = c(1, 1, 1), seasonal = list(order = c(0, 1, 1), period = 12))
+checkresiduals(manual_fit2)
+```
+
+### Auto Arima
+
+```{r}
+auto_fit <- auto.arima(BoxCox(data, lambda))
+auto_fit
+
+AIC(manual_fit2, auto_fit)
 ```
